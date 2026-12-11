@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>席替えくじ</title>
+<meta name="claude:search" content="飲み会や集まりで使う席替えの抽選ページ。人数を決めて抽選ボタンを押すと、参加者それぞれに重複のない席番号が割り当てられる。もう一度押すと、全員が前回と違う席になるように引き直す。濃紺の背景に金色の大きな数字が並ぶ、スマホ向けの画面。席順くじ、シャッフル、ランダム席決め。">
+<style>
+:root {
+  /* 配置: 上に回数と人数、中央に参加者ごとの席番号の札(3列)、下に固定の抽選ボタン */
+  --bg: #10131c;
+  --panel: #1b2030;
+  --line: #2f3750;
+  --ink: #f3efe4;
+  --muted: #9aa3ba;
+  --gold: #e3b95a;
+  --gold-deep: #b98a2c;
+  --font-body: "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic", "Noto Sans JP", sans-serif;
+  --font-num: "Avenir Next Condensed", "Helvetica Neue", "Arial Narrow", var(--font-body);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  -webkit-text-size-adjust: 100%;
+}
+.wrap {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 20px 16px 128px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+h1 { font-size: 22px; margin: 0; letter-spacing: .08em; }
+.round {
+  font-size: 14px; color: var(--bg); background: var(--gold);
+  padding: 4px 12px; border-radius: 999px; font-weight: 700; white-space: nowrap;
+}
+.round.idle { background: transparent; color: var(--muted); border: 1px solid var(--line); font-weight: 400; }
+.count {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 8px 8px 8px 16px;
+}
+.count span { font-size: 15px; color: var(--muted); }
+.stepper { display: flex; align-items: center; gap: 4px; }
+.stepper output {
+  min-width: 56px; text-align: center; font-family: var(--font-num);
+  font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.stepper button {
+  width: 48px; height: 48px; border-radius: 12px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--ink); font-size: 24px; line-height: 1; cursor: pointer;
+}
+.stepper button:disabled { opacity: .35; }
+.hint { font-size: 13px; color: var(--muted); margin: 0; line-height: 1.6; }
+.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.card {
+  background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
+  padding: 10px 8px 12px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  min-width: 0;
+}
+.card.hit { border-color: var(--gold); }
+.card input {
+  width: 100%; min-height: 44px; background: transparent; border: 0; border-bottom: 1px dashed var(--line);
+  color: var(--ink); font: inherit; font-size: 16px; text-align: center; padding: 4px 2px; border-radius: 0;
+}
+.card input::placeholder { color: var(--muted); }
+.seat-label { font-size: 11px; color: var(--muted); margin-top: 8px; letter-spacing: .2em; }
+.seat {
+  font-family: var(--font-num); font-size: 64px; font-weight: 700; line-height: 1;
+  color: var(--gold); font-variant-numeric: tabular-nums;
+}
+.seat.empty { color: var(--line); }
+.card.hit .seat { animation: pop .45s cubic-bezier(.2, 1.6, .4, 1); }
+@keyframes pop { from { transform: scale(.6); } to { transform: scale(1); } }
+.prev { font-size: 12px; color: var(--muted); min-height: 16px; }
+.bar {
+  position: fixed; left: 0; right: 0; bottom: 0;
+  background: linear-gradient(to top, var(--bg) 70%, transparent);
+  padding: 24px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+}
+.bar-inner { max-width: 560px; margin: 0 auto; display: flex; gap: 10px; }
+.draw {
+  flex: 1; min-height: 64px; border: 0; border-radius: 18px; cursor: pointer;
+  background: linear-gradient(180deg, var(--gold), var(--gold-deep));
+  color: #1a1405; font: inherit; font-size: 22px; font-weight: 800; letter-spacing: .15em;
+  box-shadow: 0 6px 20px rgba(227, 185, 90, .25);
+}
+.draw:disabled { opacity: .6; }
+.reset {
+  min-width: 84px; min-height: 64px; border-radius: 18px; border: 1px solid var(--line);
+  background: var(--panel); color: var(--muted); font: inherit; font-size: 14px; cursor: pointer;
+}
+.reset.armed { border-color: #e0705f; color: #ffb4a8; }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+@media (max-width: 360px) { .seat { font-size: 52px; } }
+@media (prefers-reduced-motion: reduce) { .card.hit .seat { animation: none; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>席替えくじ</h1>
+    <div class="round idle" id="round">まだ抽選していません</div>
+  </header>
+
+  <div class="count">
+    <span>参加人数</span>
+    <div class="stepper">
+      <button type="button" id="minus" aria-label="人数を1人減らす">−</button>
+      <output id="countOut">9</output>
+      <button type="button" id="plus" aria-label="人数を1人増やす">＋</button>
+    </div>
+  </div>
+
+  <p class="hint" id="hint">席に1〜9の番号を決めておき、「抽選する」を押してください。名前は入れなくても使えます。</p>
+
+  <div class="grid" id="grid"></div>
+</div>
+
+<div class="bar">
+  <div class="bar-inner">
+    <button type="button" class="reset" id="reset">最初から</button>
+    <button type="button" class="draw" id="draw">抽選する</button>
+  </div>
+</div>
+
+<script>
+(function () {
+  var KEY = 'sekigae-v1';
+  var MIN = 2, MAX = 20;
+  var state = { n: 9, names: [], seats: null, prev: null, round: 0 };
+  var busy = false;
+  var resetTimer = null;
+
+  function load() {
+    try {
+      var s = JSON.parse(localStorage.getItem(KEY));
+      if (s && typeof s.n === 'number' && s.n >= MIN && s.n <= MAX) {
+        state.n = s.n;
+        state.names = Array.isArray(s.names) ? s.names.map(String) : [];
+        state.seats = validSeats(s.seats, s.n) ? s.seats : null;
+        state.prev = validSeats(s.prev, s.n) ? s.prev : null;
+        state.round = state.seats ? (Number(s.round) || 1) : 0;
+      }
+    } catch (e) {}
+  }
+  function validSeats(a, n) {
+    if (!Array.isArray(a) || a.length !== n) return false;
+    var seen = {};
+    for (var i = 0; i < n; i++) {
+      var v = a[i];
+      if (!(v >= 1 && v <= n) || seen[v]) return false;
+      seen[v] = true;
+    }
+    return true;
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {}
+  }
+
+  function shuffle(n) {
+    var a = [];
+    for (var i = 0; i < n; i++) a.push(i + 1);
+    for (var j = n - 1; j > 0; j--) {
+      var k = Math.floor(Math.random() * (j + 1));
+      var t = a[j]; a[j] = a[k]; a[k] = t;
+    }
+    return a;
+  }
+  // 前回と同じ席の人が1人も出ない並びになるまで引き直す
+  function drawSeats(n, prev) {
+    for (var tries = 0; tries < 2000; tries++) {
+      var a = shuffle(n);
+      if (!prev) return a;
+      var same = false;
+      for (var i = 0; i < n; i++) if (a[i] === prev[i]) { same = true; break; }
+      if (!same) return a;
+    }
+    return shuffle(n);
+  }
+
+  var grid = document.getElementById('grid');
+  var roundEl = document.getElementById('round');
+  var countOut = document.getElementById('countOut');
+  var hint = document.getElementById('hint');
+  var drawBtn = document.getElementById('draw');
+  var resetBtn = document.getElementById('reset');
+  var minus = document.getElementById('minus');
+  var plus = document.getElementById('plus');
+
+  function esc(s) {
+    return String(s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function renderGrid() {
+    var html = '';
+    for (var i = 0; i < state.n; i++) {
+      html += '<div class="card" data-i="' + i + '">' +
+        '<input id="name-' + i + '" type="text" maxlength="12" autocomplete="off" ' +
+        'aria-label="' + (i + 1) + '人目の名前" placeholder="' + (i + 1) + '人目" value="' + esc(state.names[i] || '') + '">' +
+        '<div class="seat-label">席</div>' +
+        '<div class="seat"></div>' +
+        '<div class="prev"></div>' +
+        '</div>';
+    }
+    grid.innerHTML = html;
+    renderSeats();
+  }
+  function renderSeats() {
+    var cards = grid.children;
+    for (var i = 0; i < cards.length; i++) {
+      var seat = cards[i].querySelector('.seat');
+      var prev = cards[i].querySelector('.prev');
+      if (state.seats) { seat.textContent = state.seats[i]; seat.classList.remove('empty'); }
+      else { seat.textContent = '？'; seat.classList.add('empty'); }
+      prev.textContent = state.prev ? '前回 ' + state.prev[i] : '';
+    }
+    renderMeta();
+  }
+  function renderMeta() {
+    countOut.textContent = state.n;
+    minus.disabled = busy || state.n <= MIN;
+    plus.disabled = busy || state.n >= MAX;
+    if (state.round > 0) {
+      roundEl.textContent = state.round + '回目の席';
+      roundEl.classList.remove('idle');
+      drawBtn.textContent = busy ? '抽選中…' : '席替えする';
+      hint.textContent = '「席替えする」を押すと、全員が今と違う席になるように引き直します。';
+    } else {
+      roundEl.textContent = 'まだ抽選していません';
+      roundEl.classList.add('idle');
+      drawBtn.textContent = busy ? '抽選中…' : '抽選する';
+      hint.textContent = '席に1〜' + state.n + 'の番号を決めておき、「抽選する」を押してください。名前は入れなくても使えます。';
+    }
+    drawBtn.disabled = busy;
+  }
+
+  function setCount(n) {
+    if (busy || n < MIN || n > MAX || n === state.n) return;
+    state.n = n;
+    state.seats = null; state.prev = null; state.round = 0;
+    save();
+    renderGrid();
+  }
+
+  function draw() {
+    if (busy) return;
+    busy = true;
+    disarmReset();
+    var result = drawSeats(state.n, state.seats);
+    var oldSeats = state.seats;
+    // 結果は先に保存する（演出中に画面が閉じても失われない）
+    state.prev = oldSeats;
+    state.seats = result;
+    state.round += 1;
+    save();
+
+    var cards = grid.children;
+    var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    var i;
+    for (i = 0; i < cards.length; i++) {
+      cards[i].classList.remove('hit');
+      cards[i].querySelector('.prev').textContent = oldSeats ? '前回 ' + oldSeats[i] : '';
+    }
+    renderMeta();
+    if (reduce) { finish(); return; }
+
+    var settled = 0;
+    var spin = setInterval(function () {
+      for (var c = settled; c < cards.length; c++) {
+        var el = cards[c].querySelector('.seat');
+        el.classList.remove('empty');
+        el.textContent = 1 + Math.floor(Math.random() * state.n);
+      }
+    }, 60);
+    function settleNext() {
+      if (settled >= cards.length) { clearInterval(spin); finish(); return; }
+      var el = cards[settled].querySelector('.seat');
+      el.textContent = result[settled];
+      cards[settled].classList.add('hit');
+      settled++;
+      setTimeout(settleNext, 220);
+    }
+    setTimeout(settleNext, 900);
+  }
+  function finish() {
+    busy = false;
+    renderSeats();
+    var cards = grid.children;
+    for (var i = 0; i < cards.length; i++) cards[i].classList.add('hit');
+  }
+
+  function disarmReset() {
+    clearTimeout(resetTimer);
+    resetBtn.classList.remove('armed');
+    resetBtn.textContent = '最初から';
+  }
+  function onReset() {
+    if (busy) return;
+    if (!resetBtn.classList.contains('armed')) {
+      resetBtn.classList.add('armed');
+      resetBtn.textContent = 'もう一度押すと消去';
+      resetTimer = setTimeout(disarmReset, 3000);
+      return;
+    }
+    disarmReset();
+    state.seats = null; state.prev = null; state.round = 0;
+    save();
+    renderGrid();
+  }
+
+  grid.addEventListener('input', function (e) {
+    var card = e.target.closest('.card');
+    if (!card) return;
+    state.names[Number(card.dataset.i)] = e.target.value;
+    save();
+  });
+  minus.addEventListener('click', function () { setCount(state.n - 1); });
+  plus.addEventListener('click', function () { setCount(state.n + 1); });
+  drawBtn.addEventListener('click', draw);
+  resetBtn.addEventListener('click', onReset);
+
+  load();
+  renderGrid();
+})();
+</script>
+</body>
+</html>
